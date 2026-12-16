@@ -66,8 +66,11 @@ def test_theme_and_user(app):
     assert app.cfg["theme"] == "amber"
     api.set_user("Jenny_DC")
     assert app.cfg["user"] == "jenny_dc"
-    api.logout()
+    api.ask_logout()
+    assert "SIGN OUT OF ALL SERVICES" in app.window.calls[-1][1]
+    api.dialog_action("logout")
     assert app.cfg["user"] == "" and ("clear",) in app.window.calls
+    assert app.screen == "home"
 
 
 def test_update_offer_from_source_points_to_git(app, monkeypatch):
@@ -83,3 +86,96 @@ def test_check_updates_finds_newer(app, monkeypatch):
                         lambda: updater.Release("v1.1", (1, 1), "https://x/rel"))
     app.check_updates(manual=False)
     assert app.state()["update_tag"] == "v1.1"
+
+
+# ---------------------------------------------------------------- launcher / nav
+def _last(app, kind):
+    return [c for c in app.window.calls if c[0] == kind][-1]
+
+
+def test_open_services(app):
+    api = appmod.Api(app)
+    api.open_service("youtube")
+    assert app.screen == "web" and app.service == "youtube"
+    assert _last(app, "url")[1] == "https://www.youtube.com/"
+    api.open_service("twitch")
+    assert app.screen == "twitch" and app.window.calls[-1][0] == "html"
+    api.open_service("nope")
+    assert app.screen == "twitch"
+
+
+def test_back_out_of_a_stream_unloads_it_and_forward_returns(app):
+    api = appmod.Api(app)
+    api.open_service("netflix")
+    api.leave("https://www.netflix.com/watch/123")     # back at the site's first page
+    assert app.screen == "home" and app.window.calls[-1][0] == "html"   # page replaced: playback stops
+    api.nav_forward()
+    assert app.screen == "web" and _last(app, "url")[1] == "https://www.netflix.com/watch/123"
+
+
+def test_twitch_back_goes_player_picker_launcher_and_forward_reverses(app):
+    api = appmod.Api(app)
+    api.open_service("twitch")
+    api.watch("shroud")
+    api.leave("https://player.twitch.tv/?channel=shroud&parent=twitch.tv")
+    assert app.screen == "twitch"
+    api.nav_back()
+    assert app.screen == "home"
+    api.nav_back()                      # nothing further back than the launcher
+    assert app.screen == "home"
+    api.nav_forward()
+    assert app.screen == "twitch"
+    api.nav_forward()
+    assert app.screen == "web" and app.current == "shroud"
+    api.nav_forward()                   # forward stack used up
+    assert app.current == "shroud"
+
+
+def test_new_choice_clears_forward(app):
+    api = appmod.Api(app)
+    api.open_service("plex")
+    api.go_home("https://app.plex.tv/desktop#!/x")
+    api.open_service("hulu")
+    api.go_home("https://www.hulu.com/hub/home")
+    api.nav_forward()
+    assert app.service == "hulu"
+    api.leave("https://www.hulu.com/hub/home")
+    api.nav_forward()
+    assert app.service == "hulu"
+    assert not app._fwd
+
+
+def test_login_mode_ends_when_site_leaves_sign_in(app):
+    api = appmod.Api(app)
+    api.login("plex")
+    assert app.login_mode and _last(app, "url")[1] == "https://app.plex.tv/auth"
+    app._track("https://app.plex.tv/desktop")
+    assert not app.login_mode
+    api.login("twitch")
+    api.signed_in("twitch")
+    assert app.screen == "twitch"
+
+
+def test_track_follows_twitch_player(app):
+    app.screen, app.service = "web", "twitch"
+    app._track("https://player.twitch.tv/?channel=Lirik&parent=twitch.tv")
+    assert app.current == "lirik"
+    app._track("https://www.twitch.tv/directory")
+    assert app.current == ""
+
+
+def test_drm_warning_once(app):
+    api = appmod.Api(app)
+    api.open_service("netflix")
+    api.drm_missing("netflix", "https://www.netflix.com/browse")
+    js = [c for c in app.window.calls if c[0] == "js" and "dialog" in c[1]]
+    assert len(js) == 1 and "NETFLIX MAY NOT PLAY HERE" in js[0][1]
+    api.drm_missing("netflix", "https://www.netflix.com/browse")
+    assert len([c for c in app.window.calls if c[0] == "js" and "dialog" in c[1]]) == 1
+
+
+def test_app_order_saved_and_completed(app):
+    api = appmod.Api(app)
+    api.set_app_order(["plex", "bogus", "twitch"])
+    order = app.cfg["app_order"]
+    assert order[:2] == ["plex", "twitch"] and set(order) == set(appmod.services.KEYS)

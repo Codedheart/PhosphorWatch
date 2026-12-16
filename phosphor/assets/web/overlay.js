@@ -1,12 +1,19 @@
-// Injected into Twitch pages (player + sign-in). THEME_CSS / FONT_CSS and chrome.js
-// are prepended by Python (phosphor/web.py). Everything lives in a shadow root so
-// Twitch's styles and ours can't collide.
+// Injected into service pages (Twitch, YouTube, Netflix, ...). THEME_CSS / FONT_CSS
+// and chrome.js are prepended by Python (phosphor/web.py). Everything lives in a
+// shadow root so the site's styles and ours can't collide.
 
 function pwLoginCookie() {
   try {
     var m = document.cookie.match(/(?:^|;\s*)login=([^;]+)/);
     return m ? decodeURIComponent(m[1]) : "";
   } catch (e) { return ""; }
+}
+
+function pwCanGo(dir) {
+  try {
+    if (window.navigation) return dir < 0 ? navigation.canGoBack : navigation.canGoForward;
+  } catch (e) {}
+  return false;
 }
 
 function pwBuildOverlay() {
@@ -16,7 +23,7 @@ function pwBuildOverlay() {
   if (FONT_CSS) {
     var fs = document.createElement("style");
     fs.textContent = FONT_CSS;
-    document.head.appendChild(fs);
+    (document.head || document.documentElement).appendChild(fs);
   }
 
   var host = document.createElement("div");
@@ -43,45 +50,71 @@ function pwBuildOverlay() {
   wrap.className = "wrap";
   root.appendChild(wrap);
 
-  var lastUser = null;
+  // On the bare Twitch player any mouse movement shows the bar. Full sites
+  // (YouTube, Netflix...) have their own header, so there it only appears when
+  // the mouse goes to the top edge.
+  var playerOnly = location.hostname === "player.twitch.tv";
+  var lastUser = null, drmChecked = false;
+
   var ui = pwMount({
-    box: wrap, overlay: true,
+    box: wrap, overlay: true, homeButton: true,
     onState: function (s) {
-      // Not watching (sign-in page etc.): keep the bar up so there's always a way back.
-      wrap.classList.toggle("pinned", !s.current);
-      if (lastUser === null) {
+      wrap.classList.toggle("pinned", !!s.login_mode);
+      if (lastUser === null && /(^|\.)twitch\.tv$/.test(location.hostname)) {
         lastUser = s.user;
         checkUser();
         setInterval(checkUser, 2000);
       }
-    }
+      if (s.service_drm && !drmChecked) { drmChecked = true; checkDrm(s.service); }
+    },
+    // Back steps through the service's own pages first; at its first page it
+    // leaves the service, which unloads the page so nothing keeps playing.
+    onBack: function () {
+      var api = ui.api(); if (!api) return;
+      if (pwCanGo(-1)) history.back(); else api.leave(location.href);
+    },
+    onForward: function () {
+      var api = ui.api(); if (!api) return;
+      if (pwCanGo(1)) history.forward(); else api.nav_forward();
+    },
+    onHome: function () { var api = ui.api(); if (api) api.go_home(location.href); }
   });
 
-  // Track who is signed in (Twitch sets a readable `login` cookie).
+  // Track who is signed in to Twitch (Twitch sets a readable `login` cookie).
   function checkUser() {
     var u = pwLoginCookie(), api = ui.api(), s = ui.state();
-    // An unreadable/missing cookie never signs us "out"; SIGN OUT in the menu does that.
+    // An unreadable/missing cookie never signs us "out".
     if (!api || !s || !u || u === lastUser) return;
-    var justSignedIn = !lastUser && u;
+    var justSignedIn = !lastUser;
     lastUser = u;
     api.set_user(u);
-    if (justSignedIn && !s.current) setTimeout(function () { api.go_home(); }, 800);
+    if (justSignedIn && s.login_mode) setTimeout(function () { api.signed_in("twitch"); }, 800);
+  }
+
+  // Netflix / Hulu need Widevine. Ask the engine up front instead of leaving a black screen.
+  function checkDrm(key) {
+    if (!navigator.requestMediaKeySystemAccess) { ui.api().drm_missing(key, location.href); return; }
+    navigator.requestMediaKeySystemAccess("com.widevine.alpha", [{
+      initDataTypes: ["cenc"],
+      videoCapabilities: [{ contentType: 'video/mp4; codecs="avc1.42E01E"' }],
+      audioCapabilities: [{ contentType: 'audio/mp4; codecs="mp4a.40.2"' }]
+    }]).then(function () {}, function () { ui.api().drm_missing(key, location.href); });
   }
 
   // Show the bar on mouse activity; hide after a moment unless the mouse is on it.
   var hideT = null, overUi = false;
-  function poke() {
+  function busy() { return overUi || root.querySelector(".pw-menu, .pw-dialog-bg"); }
+  function poke(e) {
+    if (!playerOnly && e && e.clientY > 36 && !busy()) return;
     wrap.classList.add("show");
     clearTimeout(hideT);
-    hideT = setTimeout(function () {
-      if (!overUi && !root.querySelector(".pw-menu, .pw-dialog-bg")) wrap.classList.remove("show");
-    }, 1800);
+    hideT = setTimeout(function () { if (!busy()) wrap.classList.remove("show"); }, 1800);
   }
   window.addEventListener("mousemove", poke, true);
   ui.bar.addEventListener("mouseenter", function () { overUi = true; poke(); });
   ui.bar.addEventListener("mouseleave", function () { overUi = false; poke(); });
   document.addEventListener("mouseleave", function () {
-    if (!overUi && !root.querySelector(".pw-menu, .pw-dialog-bg")) { clearTimeout(hideT); wrap.classList.remove("show"); }
+    if (!busy()) { clearTimeout(hideT); wrap.classList.remove("show"); }
   });
 }
 

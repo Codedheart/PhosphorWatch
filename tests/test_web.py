@@ -20,6 +20,13 @@ def test_home_html_is_fully_assembled():
     assert len(json.loads(data)) == len(themes.PALETTES)
 
 
+def test_launcher_and_twitch_pages():
+    for html in (web.home_html(), web.twitch_html()):
+        assert "/*__" not in html and "var PW_SERVICES = " in html
+    assert 'id="grid"' in web.home_html()
+    assert 'id="chan"' in web.twitch_html()
+
+
 def test_overlay_js_is_guarded_and_self_contained():
     js = web.overlay_js()
     assert js.startswith("(function(){ if (window.__phosphorWatch) return;")

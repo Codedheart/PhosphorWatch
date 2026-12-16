@@ -39,7 +39,8 @@ DEFAULTS: dict = {
     "opacity": 1.0,
     "theme": "green",             # see phosphor/themes.py
     "on_top": True,
-    "favorites": [],
+    "app_order": [],              # launcher tile order (service keys); new services get appended
+    "favorites": [],              # Twitch channels
     "last_channel": "",
     "user": "",                   # Twitch login name, read from the sign-in cookie
     "auto_update": True,          # check GitHub for a newer release at startup / every few hours
@@ -78,6 +79,8 @@ class Config(dict):
         self._sanitize()
 
     def _sanitize(self) -> None:
+        from .services import ordered
+        self["app_order"] = ordered(self.get("app_order") if isinstance(self.get("app_order"), list) else [])
         favs = self.get("favorites")
         favs = [clean_channel(f) for f in favs] if isinstance(favs, list) else []
         self["favorites"] = list(dict.fromkeys(f for f in favs if f))

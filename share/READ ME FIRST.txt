@@ -1,5 +1,5 @@
-PHOSPHORWATCH  -  always-on-top Twitch stream window
-===================================================
+PHOSPHORWATCH  -  always-on-top streaming window
+===============================================
 
 No install needed.
 
@@ -13,20 +13,30 @@ No install needed.
    signed by a big company.)
 
 Using it:
-  Type a channel name (or paste a twitch.tv link) > WATCH
-  +            save the channel to your favorites list
-  Sign in      bottom right of the channel screen. Sign in once and
-               your subscriptions / Turbo apply, so channels you're
-               subbed to play without ads (same as in a browser).
+  The first screen is a grid of apps: Twitch, YouTube, Netflix,
+  Hulu and Plex. Click one to open it, drag them to rearrange.
+  Right-click a tile > "Sign in..." to sign in to that service.
+  Sign in once and your subscriptions apply (Twitch subs/Turbo,
+  YouTube Premium...), same as in a browser.
 
-While a stream plays, move the mouse over it to show the bar:
+  Mouse BACK button: steps back inside a service; from its first
+  page it returns to the grid and closes whatever was playing.
+  Mouse FORWARD button goes forward again. Alt+Left/Right too.
+
+  Twitch: type a channel (or paste a twitch.tv link) > WATCH,
+  + saves it to your favorites.
+
+Inside a service, move the mouse to the top edge to show the bar:
   drag the title to move the window, drag the right or bottom edge
-  (or the corner) to resize. House = back to channels, pin = always
+  (or the corner) to resize. House = back to the apps, pin = always
   on top, then minimize and close.
 
 Right-click the bar (or press the menu button) for color palettes,
 opacity, updates, sign-out and the settings folder.
 
+Netflix and Hulu use copy protection that may not be available in
+this window; if so the app tells you and offers to open your browser.
+
 It uses Microsoft Edge WebView2, which Windows 10 and 11 already have.
-Your favorites, settings and Twitch sign-in are saved in
+Your favorites, settings and sign-ins are saved in
 %APPDATA%\PhosphorWatch, so updates never touch them.

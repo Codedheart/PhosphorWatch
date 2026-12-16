@@ -10,7 +10,7 @@ import json
 from functools import lru_cache
 from pathlib import Path
 
-from . import themes
+from . import services, themes
 
 ASSETS = Path(__file__).parent / "assets"
 WEB = ASSETS / "web"
@@ -36,12 +36,14 @@ def font_css() -> str:
 
 def chrome_js() -> str:
     head = (f"var PW_PALETTES = {json.dumps(palettes())};\n"
+            f"var PW_SERVICES = {json.dumps([s.to_js() for s in services.SERVICES])};\n"
             f"var PW_HAS_VT = {json.dumps(bool(font_css()))};\n")
     return head + _read("chrome.js")
 
 
-def home_html() -> str:
-    return (_read("home.html")
+def page_html(name: str) -> str:
+    """A built-in screen: 'home.html' (the app launcher) or 'twitch.html' (channel picker)."""
+    return (_read(name)
             .replace("/*__FONT__*/", font_css())
             .replace("/*__THEME__*/", _read("theme.css"))
             .replace("/*__CHROME__*/", chrome_js()))
@@ -54,3 +56,11 @@ def overlay_js() -> str:
             f"var THEME_CSS = {json.dumps(_read('theme.css'))};\n"
             f"var FONT_CSS = {json.dumps(font_css())};\n"
             + chrome_js() + "\n" + _read("overlay.js") + "\n})();")
+
+
+def home_html() -> str:
+    return page_html("home.html")
+
+
+def twitch_html() -> str:
+    return page_html("twitch.html")

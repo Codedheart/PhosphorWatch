@@ -95,7 +95,9 @@ function pwStartGesture(ev, mode) {
 
 // ------------------------------------------------------------------- mount
 // opts.box     element that gets the pw-root class (palette vars live here)
-// opts.overlay true inside Twitch pages (adds HOME button, channel name)
+// opts.overlay    true inside service pages (Twitch, YouTube, ...)
+// opts.homeButton show the "back to apps" button
+// opts.onBack / opts.onForward  mouse side buttons (default: Python decides)
 // opts.onState optional callback(state) after every state change
 function pwMount(opts) {
   var box = opts.box, api = null, state = null;
@@ -110,7 +112,7 @@ function pwMount(opts) {
     '<div class="pw-frame"></div>' +
     '<div class="pw-bar pw-scanned">' +
     '  <div class="pw-drag"><span class="pw-status"></span></div>' +
-    (opts.overlay ? '  <button class="pw-btn" data-a="home" title="Channels">' + pwIcon("home") + "</button>" : "") +
+    (opts.homeButton ? '  <button class="pw-btn" data-a="home" title="Apps">' + pwIcon("home") + "</button>" : "") +
     '  <button class="pw-btn" data-a="menu" title="Menu (or right-click)">' + pwIcon("menu") + "</button>" +
     '  <button class="pw-btn" data-a="pin" title="Always on top">' + pwIcon("pin") + "</button>" +
     '  <button class="pw-btn" data-a="min" title="Minimize">' + pwIcon("min") + "</button>" +
@@ -150,12 +152,15 @@ function pwMount(opts) {
       status.textContent = "";
       var t = document.createElement("span");
       t.className = "title";
-      t.textContent = "PHOSPHOR-WATCH" + (opts.overlay && state.current ? "" : " " + (blink ? "█" : " "));
+      var crumbs = [];
+      if (state.service_name) crumbs.push(state.service_name);
+      if (state.current) crumbs.push(state.current);
+      t.textContent = "PHOSPHOR-WATCH" + (crumbs.length ? "" : " " + (blink ? "█" : " "));
       status.appendChild(t);
-      if (opts.overlay && state.current) {
+      if (crumbs.length) {
         var c = document.createElement("span");
         c.className = "chan";
-        c.textContent = " > " + state.current.toUpperCase();
+        c.textContent = " > " + crumbs.join(" > ").toUpperCase();
         status.appendChild(c);
       }
     }
@@ -223,17 +228,15 @@ function pwMount(opts) {
              Math.abs(state.opacity - o) < 0.01);
       });
     } else {
-      if (opts.overlay) item("Channels", function () { api.go_home(); });
+      if (opts.homeButton) item("Apps", function () { api.go_home(); });
       item("Palette >", function () { openMenu(x, y, "theme"); });
       item("Opacity >", function () { openMenu(x, y, "opacity"); });
       item("Always on top", function () { api.toggle_pin(); }, !!state.on_top);
       sep();
-      if (state.user) {
-        item("Signed in as " + state.user, null, false, true);
-        item("Sign out of Twitch", function () { api.logout(); });
-      } else {
-        item("Sign in to Twitch...", function () { api.login(); });
+      if (state.service && state.service_login) {
+        item("Sign in to " + state.service_name + "...", function () { api.login(state.service); });
       }
+      item("Sign out of all services...", function () { api.ask_logout(); });
       sep();
       if (state.update_tag) item("Install update " + state.update_tag + "...", function () { api.offer_update(); });
       item("Check for updates", function () { api.check_updates(true); });
@@ -243,7 +246,14 @@ function pwMount(opts) {
       sep();
       item("Exit", function () { api.close(); });
     }
+    renderMenu(x, y, items);
+  }
 
+  // items: [{label, fn, checked, disabled} | {head} | null]
+  function renderMenu(x, y, items) {
+    closeMenu();
+    menuEl = document.createElement("div");
+    menuEl.className = "pw-menu pw-scanned";
     items.forEach(function (it) {
       var el = document.createElement("div");
       if (it === null) { el.className = "pw-mi-sep"; }
@@ -292,7 +302,7 @@ function pwMount(opts) {
     btn("pin").onclick = function () { api.toggle_pin(); };
     btn("min").onclick = function () { api.minimize(); };
     btn("close").onclick = function () { api.close(); };
-    if (btn("home")) btn("home").onclick = function () { api.go_home(); };
+    if (btn("home")) btn("home").onclick = function () { (opts.onHome || api.go_home)(); };
 
     // Python pushes {state}, {flash, secs} and {dialog} here.
     window.__pwPush = function (msg) {
@@ -307,11 +317,45 @@ function pwMount(opts) {
     });
   });
 
+  pwInstallNav(
+    function () { if (opts.onBack) opts.onBack(); else if (api) api.nav_back(); },
+    function () { if (opts.onForward) opts.onForward(); else if (api) api.nav_forward(); });
+
   return {
     api: function () { return api; },
     state: function () { return state; },
     setState: setState,
     flash: flash,
-    bar: bar
+    bar: bar,
+    menu: function (x, y, items) { renderMenu(x, y, items); },
+    dialog: showDialog
   };
+}
+
+// ------------------------------------------------------------ back / forward
+// Mouse side buttons (and Alt+Left/Right, browser back/forward keys). The default
+// browser handling is cancelled so WebView2 never navigates on its own.
+function pwInstallNav(onBack, onForward) {
+  function side(e) { return e.button === 3 || e.button === 4; }
+  ["mousedown", "pointerdown", "auxclick", "pointerup"].forEach(function (t) {
+    window.addEventListener(t, function (e) {
+      if (side(e)) { e.preventDefault(); e.stopPropagation(); }
+    }, true);
+  });
+  var last = 0;
+  window.addEventListener("mouseup", function (e) {
+    if (!side(e)) return;
+    e.preventDefault(); e.stopPropagation();
+    var now = Date.now();
+    if (now - last < 250) return;          // one press, one step
+    last = now;
+    (e.button === 3 ? onBack : onForward)();
+  }, true);
+  window.addEventListener("keydown", function (e) {
+    var back = e.key === "BrowserBack" || (e.altKey && e.key === "ArrowLeft");
+    var fwd = e.key === "BrowserForward" || (e.altKey && e.key === "ArrowRight");
+    if (!back && !fwd) return;
+    e.preventDefault(); e.stopPropagation();
+    (back ? onBack : onForward)();
+  }, true);
 }

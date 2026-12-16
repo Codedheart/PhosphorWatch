@@ -1,4 +1,4 @@
-"""PhosphorWatch - a tiny always-on-top Twitch stream window with a CRT look."""
+"""PhosphorWatch - a tiny always-on-top window for Twitch, YouTube, Netflix, Hulu and Plex, with a CRT look."""
 import sys
 import traceback
 

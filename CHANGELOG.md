@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.1.0
+
+- PhosphorWatch now opens more than Twitch: **YouTube, Netflix, Hulu and Plex** too, each as a
+  tile on a phone-style app grid you can rearrange by dragging. New services can be added later.
+- Sign in to each service inside the app (right-click a tile > Sign in...). "Sign out of all
+  services" is in the menu.
+- Mouse back/forward buttons (and Alt+Left/Right) move through the app. Backing out of a service
+  closes what was playing, so nothing keeps running in the background.
+- Netflix and Hulu: if the copy protection they need isn't available, the app says so and offers
+  to open the page in your browser.
+- Twitch keeps its channel box and favorites, now as the Twitch tile's first screen.
+
 ## v1.0.2
 
 - Fixed: watching a channel always showed Twitch's "content is unavailable / Browse channels" page. Twitch retired the old pop-out player address, so PhosphorWatch now uses player.twitch.tv.

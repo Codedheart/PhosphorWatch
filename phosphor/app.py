@@ -1,5 +1,10 @@
-"""The PhosphorWatch window: an Edge WebView2 window (via pywebview) that shows
-Twitch's own pop-out player, with the Phosphor chrome drawn in HTML on top.
+"""The PhosphorWatch window: an Edge WebView2 window (via pywebview) that opens
+streaming services (Twitch, YouTube, Netflix, Hulu, Plex...) from a launcher grid,
+with the Phosphor chrome drawn in HTML on top.
+
+Screens: "home" (the app launcher), "twitch" (the built-in Twitch channel picker)
+and "web" (a service's own site). Leaving a "web" screen loads a local page in its
+place, which unloads the site, so whatever was playing stops.
 
 Python owns settings, window state and the self-updater; the page talks to it
 through ``window.pywebview.api`` (the Api class) and Python pushes state back with
@@ -13,15 +18,21 @@ import sys
 import threading
 import time
 import webbrowser
+from urllib.parse import parse_qs, urlsplit
 
-from . import themes, updater, web, winapi
+from . import services, themes, updater, web, winapi
 from .config import APP_NAME, MIN_H, MIN_W, Config, clean_channel, data_dir, profile_dir
 from .version import VERSION
 
 UPDATE_CHECK_SEC = 6 * 3600     # re-check GitHub every 6 hours while open
 FIRST_CHECK_SEC = 4             # first check shortly after start-up
-PLAYER_URL = "https://player.twitch.tv/?channel={}&parent=twitch.tv"   # Twitch retired /popout/<name>/player
-LOGIN_URL = "https://www.twitch.tv/login"
+PLAYER_URL = services.BY_KEY["twitch"].extra["player"]   # Twitch retired /popout/<name>/player
+LOGIN_WORDS = ("login", "signin", "sign-in", "auth", "accounts.google.com")
+
+
+def looks_like_login(url: str) -> bool:
+    u = (url or "").lower()
+    return any(w in u for w in LOGIN_WORDS)
 
 
 def version_label() -> str:
@@ -34,7 +45,13 @@ class App:
         if self.cfg["theme"] not in themes.THEMES:
             self.cfg["theme"] = themes.DEFAULT
         self.window = None
-        self.current = ""                         # channel on screen, '' on home / sign-in
+        self.screen = "home"                      # "home" | "twitch" | "web"
+        self.service = ""                         # key of the service on screen
+        self.current = ""                         # Twitch channel on screen
+        self.login_mode = False                   # showing a service's sign-in pages
+        self._fwd: list[tuple] = []               # screens to return to with Forward
+        self._drm_warned: set[str] = set()
+        self._drm_url = ""
         self.update_rel: updater.Release | None = None
         self.update_busy: str | None = None
         self._flash: tuple[str, float] | None = None
@@ -74,11 +91,18 @@ class App:
 
     def _on_loaded(self) -> None:
         url = self.window.get_current_url() or ""
-        if "twitch.tv" in url:
-            try:
-                self.window.evaluate_js(web.overlay_js())
-            except Exception as e:      # navigated away mid-inject etc.
-                print("overlay inject failed:", e, file=sys.stderr)
+        if self.screen == "web" and not url.startswith("http"):
+            # WebView2 went back to a built-in page on its own (e.g. before our
+            # mouse-button handler was injected): treat it as the launcher.
+            self.screen, self.service, self.current, self.login_mode = "home", "", "", False
+            return
+        if self.screen != "web":
+            return
+        self._track(url)
+        try:
+            self.window.evaluate_js(web.overlay_js())
+        except Exception as e:      # navigated away mid-inject etc.
+            print("overlay inject failed:", e, file=sys.stderr)
 
     def _on_closing(self) -> None:
         self._closing = True
@@ -103,7 +127,12 @@ class App:
     # ---------------------------------------------------------------- state
     def state(self) -> dict:
         c = self.cfg
+        svc = services.get(self.service)
         s = {
+            "screen": self.screen, "service": self.service,
+            "service_name": svc.name if svc else "", "service_drm": bool(svc and svc.drm),
+            "service_login": bool(svc and svc.login_url), "login_mode": self.login_mode,
+            "app_order": c["app_order"],
             "favorites": c["favorites"], "last_channel": c["last_channel"], "theme": c["theme"],
             "on_top": c["on_top"], "opacity": c["opacity"], "user": c["user"],
             "auto_update": c["auto_update"], "current": self.current,
@@ -131,32 +160,137 @@ class App:
         self.push({"flash": text, "secs": secs})
 
     # ----------------------------------------------------------- navigation
+    # _show_* change the screen; the public entry points below also decide what
+    # Forward should bring back.
+    def _show_home(self) -> None:
+        self.screen, self.service, self.current, self.login_mode = "home", "", "", False
+        self.window.set_title(APP_NAME)
+        self.window.load_html(web.home_html())
+
+    def _show_twitch(self) -> None:
+        self.screen, self.service, self.current, self.login_mode = "twitch", "twitch", "", False
+        self.window.set_title(f"{APP_NAME} - Twitch")
+        self.window.load_html(web.twitch_html())
+
+    def _show_url(self, key: str, url: str, channel: str = "", login: bool = False) -> None:
+        self.screen, self.service, self.current, self.login_mode = "web", key, channel, login
+        svc = services.get(key)
+        self.window.set_title(f"{APP_NAME} - {channel or (svc.name if svc else key)}")
+        self.window.load_url(url)
+
+    def _show(self, entry: tuple) -> None:
+        kind = entry[0]
+        if kind == "home":
+            self._show_home()
+        elif kind == "twitch":
+            self._show_twitch()
+        else:
+            _k, key, url, channel = entry
+            self._show_url(key, url, channel)
+
+    def _here(self, url: str | None = None) -> tuple:
+        """The current screen as a Forward entry."""
+        if self.screen == "web":
+            return ("url", self.service, url or "", self.current)
+        return (self.screen,)
+
+    def _track(self, url: str) -> None:
+        """Keep service / channel / sign-in state in step with in-site navigation."""
+        svc = services.for_url(url)
+        if svc and svc.key != self.service and not (self.service == "youtube" and "google." in url):
+            self.service = svc.key
+        if urlsplit(url).hostname == "player.twitch.tv":
+            self.current = clean_channel((parse_qs(urlsplit(url).query).get("channel") or [""])[0])
+        elif self.service == "twitch":
+            self.current = ""
+        if self.login_mode and not looks_like_login(url):
+            self.login_mode = False
+
+    def open_service(self, key: str) -> None:
+        svc = services.get(key)
+        if svc is None:
+            return
+        self._fwd.clear()
+        if key == "twitch":
+            self._show_twitch()
+        else:
+            self._show_url(key, svc.start_url)
+
     def watch(self, text: str) -> dict:
         name = clean_channel(text)
         if not name:
             return {"ok": False, "error": "NOT A TWITCH CHANNEL NAME"}
-        self.current = name
         self.cfg["last_channel"] = name
         self.save()
-        self.window.set_title(f"{APP_NAME} - {name}")
-        self.window.load_url(PLAYER_URL.format(name))
+        self._fwd.clear()
+        self._show_url("twitch", PLAYER_URL.format(name), channel=name)
         return {"ok": True}
 
-    def go_home(self) -> None:
-        self.current = ""
-        self.window.set_title(APP_NAME)
-        self.window.load_html(web.home_html())
+    def login(self, key: str = "twitch") -> None:
+        svc = services.get(key)
+        if svc is None:
+            return
+        self._fwd.clear()
+        self._show_url(key, svc.login_url, login=True)
 
-    def login(self) -> None:
-        self.current = ""
-        self.window.load_url(LOGIN_URL)
+    def signed_in(self, key: str) -> None:
+        if key == "twitch" and self.screen == "web" and self.login_mode:
+            self.flash("SIGNED IN TO TWITCH", 3)
+            self._show_twitch()
+
+    def go_home(self, url: str | None = None) -> None:
+        """The Apps button: straight to the launcher. Forward comes back here."""
+        if self.screen != "home":
+            self._fwd.append(self._here(url))
+        self._show_home()
+
+    def leave(self, url: str | None = None) -> None:
+        """Back from the first page of a service: up one level, stopping playback."""
+        if self.screen != "web":
+            return self.nav_back()
+        was_twitch = self.service == "twitch" and not self.login_mode
+        self._fwd.append(self._here(url))
+        self._show_twitch() if was_twitch else self._show_home()
+
+    def nav_back(self) -> None:
+        """Back on a built-in screen: Twitch picker -> launcher; launcher stays put."""
+        if self.screen == "twitch":
+            self._fwd.append(("twitch",))
+            self._show_home()
+        elif self.screen == "web":
+            self.leave()
+
+    def nav_forward(self) -> None:
+        if self._fwd:
+            self._show(self._fwd.pop())
+
+    def ask_logout(self) -> None:
+        self._dialog("SIGN OUT OF ALL SERVICES?",
+                     "This signs PhosphorWatch out of Twitch, YouTube, Netflix, Hulu, Plex and "
+                     "every other service it has open sessions with.\n\nYour favorites and "
+                     "settings stay.", [("SIGN OUT", "logout"), ("CANCEL", None)])
 
     def logout(self) -> None:
         self.window.clear_cookies()
         self.cfg["user"] = ""
         self.save()
-        self.flash("SIGNED OUT", 3)
-        self.go_home()
+        self.flash("SIGNED OUT OF EVERYTHING", 3)
+        self._fwd.clear()
+        self._show_home()
+
+    def drm_missing(self, key: str, url: str) -> None:
+        """A DRM service's page found no Widevine: say so instead of a black screen."""
+        if key in self._drm_warned:
+            return
+        self._drm_warned.add(key)
+        self._drm_url = url
+        name = services.get(key).name if services.get(key) else key
+        self._dialog(f"{name.upper()} MAY NOT PLAY HERE",
+                     f"{name} protects its videos with Widevine, and the Windows WebView that "
+                     "PhosphorWatch runs on doesn't offer it, so videos will probably refuse to "
+                     "start or stay black.\n\nBrowsing and signing in still work. To watch, "
+                     "open it in your browser instead.",
+                     [("OPEN IN BROWSER", "browser"), ("BACK TO APPS", "home"), ("STAY", None)])
 
     # --------------------------------------------------------------- window
     def set_opacity(self, value: float) -> None:
@@ -240,6 +374,14 @@ class App:
         rel = self.update_rel
         if action == "page" and rel:
             webbrowser.open(rel.page_url)
+        elif action == "browser" and self._drm_url:
+            webbrowser.open(self._drm_url)
+            self.leave()
+        elif action == "home":
+            self._fwd.clear()
+            self._show_home()
+        elif action == "logout":
+            self.logout()
         elif action == "install":
             self._download_and_install()
 
@@ -311,14 +453,37 @@ class Api:
     def watch(self, text):
         return self._app.watch(text)
 
-    def go_home(self):
-        self._app.go_home()
+    def go_home(self, url=None):
+        self._app.go_home(url)
 
-    def login(self):
-        self._app.login()
+    def open_service(self, key):
+        self._app.open_service(str(key))
 
-    def logout(self):
-        self._app.logout()
+    def login(self, key="twitch"):
+        self._app.login(str(key))
+
+    def signed_in(self, key):
+        self._app.signed_in(str(key))
+
+    def ask_logout(self):
+        self._app.ask_logout()
+
+    def leave(self, url=None):
+        self._app.leave(url)
+
+    def nav_back(self):
+        self._app.nav_back()
+
+    def nav_forward(self):
+        self._app.nav_forward()
+
+    def drm_missing(self, key, url=""):
+        self._app.drm_missing(str(key), str(url or ""))
+
+    def set_app_order(self, keys):
+        a = self._app
+        a.cfg["app_order"] = services.ordered(keys if isinstance(keys, list) else [])
+        a.save()
 
     # favorites
     def add_favorite(self, text):
