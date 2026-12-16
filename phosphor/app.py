@@ -12,6 +12,7 @@ through ``window.pywebview.api`` (the Api class) and Python pushes state back wi
 """
 from __future__ import annotations
 
+import faulthandler
 import json
 import os
 import sys
@@ -26,6 +27,7 @@ from .version import VERSION
 
 UPDATE_CHECK_SEC = 6 * 3600     # re-check GitHub every 6 hours while open
 FIRST_CHECK_SEC = 4             # first check shortly after start-up
+HANG_SEC = 10                   # watchdog: window unresponsive this long -> hang.log
 PLAYER_URL = services.BY_KEY["twitch"].extra["player"]   # Twitch retired /popout/<name>/player
 LOGIN_WORDS = ("login", "signin", "sign-in", "auth", "accounts.google.com")
 
@@ -57,6 +59,7 @@ class App:
         self._flash: tuple[str, float] | None = None
         self._hwnd = None
         self._closing = False
+        self._popup = False
 
     # ------------------------------------------------------------ lifecycle
     def run(self) -> None:
@@ -88,10 +91,10 @@ class App:
         def on_new_window_request(_browser, _sender, args):
             uri = str(args.get_Uri())
             if services.popup_stays_in_app(uri):
-                # This runs on the UI thread. popup_opened() talks to the window
-                # (on_top, evaluate_js), which waits for the UI thread -> deadlock.
-                # Do it from a worker thread and return right away.
-                threading.Thread(target=app.popup_opened, daemon=True).start()
+                # Runs on the UI thread while the page waits for window.open(), so it
+                # must not call anything that waits on the window (pywebview's on_top,
+                # evaluate_js...). popup_opened() only makes non-blocking Win32 calls.
+                app.popup_opened()
                 return             # not handled -> WebView2 opens its own pop-up window
             args.set_Handled(True)
             webbrowser.open(uri)
@@ -100,24 +103,19 @@ class App:
 
     def popup_opened(self) -> None:
         """An always-on-top main window would cover the pop-up, so step down until the
-        page gets focus back (Api.popup_closed) or navigates."""
+        page gets focus back (Api.popup_closed) or navigates. Called on the UI thread
+        from inside WebView2's pop-up event: only the cached hwnd and an async
+        SetWindowPos here, nothing that waits on the window."""
         self._popup = True
-        if self.cfg["on_top"] and self.window is not None:
-            try:
-                self.window.on_top = False
-            except Exception:
-                pass
-        self.flash("SIGN-IN WINDOW OPENED", 4)
+        if self.cfg["on_top"]:
+            winapi.set_topmost_async(self._hwnd, False)
 
     def popup_closed(self) -> None:
-        if not getattr(self, "_popup", False):
+        if not self._popup:
             return
         self._popup = False
-        if self.cfg["on_top"] and self.window is not None:
-            try:
-                self.window.on_top = True
-            except Exception:
-                pass
+        if self.cfg["on_top"]:
+            winapi.set_topmost_async(self._hwnd, True)
 
     def _started(self) -> None:
         """Runs on a worker thread once the window exists."""
@@ -129,10 +127,39 @@ class App:
             self.flash(f"UPDATED TO {version_label().upper()}", 6)
         elif result == "fail":
             self.flash("UPDATE FAILED - OLD VERSION KEPT", 8)
+        time.sleep(0.5)
+        self.hwnd()                    # look the window up now, off the UI thread
         if self.cfg["opacity"] < 1:
-            time.sleep(0.5)
             winapi.set_opacity(self.hwnd(), self.cfg["opacity"])
         threading.Thread(target=self._update_loop, daemon=True).start()
+        threading.Thread(target=self._watchdog, daemon=True).start()
+
+    def _watchdog(self) -> None:
+        """If the window stops answering for HANG_SEC, write every thread's stack to
+        %APPDATA%\\PhosphorWatch\\hang.log once, so a freeze can be diagnosed."""
+        while not self._closing:
+            time.sleep(5)
+            done = threading.Event()
+
+            def probe():
+                try:
+                    self.window.evaluate_js("1")
+                except Exception:
+                    pass
+                done.set()
+
+            threading.Thread(target=probe, daemon=True).start()
+            if not done.wait(HANG_SEC) and not self._closing:
+                try:
+                    with open(data_dir() / "hang.log", "w", encoding="utf-8") as f:
+                        f.write(f"PhosphorWatch {version_label()} stopped responding at "
+                                f"{time.strftime('%Y-%m-%d %H:%M:%S')} "
+                                f"(screen={self.screen}, service={self.service}, popup={self._popup})\n\n")
+                        f.flush()
+                        faulthandler.dump_traceback(file=f, all_threads=True)
+                except OSError:
+                    pass
+                return
 
     def _on_loaded(self) -> None:
         url = self.window.get_current_url() or ""

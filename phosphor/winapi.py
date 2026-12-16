@@ -34,6 +34,9 @@ if IS_WIN:
     user32.GetParent.restype = wintypes.HWND
     EnumWindowsProc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
     user32.EnumWindows.argtypes = [EnumWindowsProc, wintypes.LPARAM]
+    user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
+                                    ctypes.c_int, ctypes.c_int, wintypes.UINT]
+    user32.SetWindowPos.restype = wintypes.BOOL
     user32.MessageBoxW.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.UINT]
 
 
@@ -68,6 +71,17 @@ def set_opacity(hwnd: int | None, alpha: float) -> bool:
         return True
     user32.SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED)
     return bool(user32.SetLayeredWindowAttributes(hwnd, 0, int(max(0.3, alpha) * 255), LWA_ALPHA))
+
+
+def set_topmost_async(hwnd: int | None, on: bool) -> bool:
+    """Change always-on-top without waiting for the window's thread to answer
+    (SWP_ASYNCWINDOWPOS), so it's safe to call from inside a WebView2 event."""
+    if not IS_WIN or not hwnd:
+        return False
+    HWND_TOPMOST, HWND_NOTOPMOST = -1, -2
+    SWP_NOSIZE, SWP_NOMOVE, SWP_NOACTIVATE, SWP_ASYNCWINDOWPOS = 0x1, 0x2, 0x10, 0x4000
+    return bool(user32.SetWindowPos(hwnd, HWND_TOPMOST if on else HWND_NOTOPMOST, 0, 0, 0, 0,
+                                    SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS))
 
 
 def message_box(title: str, text: str) -> None:

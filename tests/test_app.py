@@ -164,16 +164,20 @@ def test_track_follows_twitch_player(app):
     assert app.current == ""
 
 
-def test_popup_steps_down_from_on_top_and_back(app):
+def test_popup_steps_down_from_on_top_without_touching_the_window(app, monkeypatch):
+    calls = []
+    monkeypatch.setattr(appmod.winapi, "set_topmost_async", lambda h, on: calls.append(on))
+    app.window.calls.clear()
     app.cfg["on_top"] = True
     app.popup_opened()
-    assert app.window.on_top is False
     appmod.Api(app).popup_closed()
-    assert app.window.on_top is True
+    appmod.Api(app).popup_closed()         # only once per pop-up
+    assert calls == [False, True]
+    assert app.window.calls == []          # no evaluate_js etc. from inside the pop-up event
     app.cfg["on_top"] = False
     app.popup_opened()
     app.popup_closed()
-    assert app.window.on_top is True       # untouched when the user turned pinning off
+    assert calls == [False, True]          # pinning off: nothing to change
 
 
 def test_drm_warning_once(app):

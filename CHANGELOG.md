@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.1.3
+
+- Fixed: the app could still freeze when a sign-in pop-up (Continue with Google) opened. Opening
+  a pop-up no longer touches the window through pywebview at all; stepping out of always-on-top
+  uses a non-blocking Windows call instead.
+- If the window ever stops responding for 10 seconds, PhosphorWatch writes where it's stuck to
+  `%APPDATA%\PhosphorWatch\hang.log` (send that file along with a bug report).
+
 ## v1.1.1
 
 - Fixed: "Continue with Google" (and other pop-up sign-ins, e.g. on Plex) hung after picking an
