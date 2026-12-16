@@ -6,6 +6,8 @@
   account. Sign-in pop-ups used to open in your browser, where they can't report back to the
   app; they now open as a pop-up window of PhosphorWatch. While one is open the main window
   briefly stops being always-on-top so it doesn't cover it.
+- Fixed: the app froze when a sign-in pop-up opened (the pop-up handler waited on the
+  window's own thread).
 
 ## v1.1.0
 

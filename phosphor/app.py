@@ -88,7 +88,10 @@ class App:
         def on_new_window_request(_browser, _sender, args):
             uri = str(args.get_Uri())
             if services.popup_stays_in_app(uri):
-                app.popup_opened()
+                # This runs on the UI thread. popup_opened() talks to the window
+                # (on_top, evaluate_js), which waits for the UI thread -> deadlock.
+                # Do it from a worker thread and return right away.
+                threading.Thread(target=app.popup_opened, daemon=True).start()
                 return             # not handled -> WebView2 opens its own pop-up window
             args.set_Handled(True)
             webbrowser.open(uri)
