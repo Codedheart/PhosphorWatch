@@ -101,6 +101,10 @@ function pwBuildOverlay() {
     }]).then(function () {}, function () { ui.api().drm_missing(key, location.href); });
   }
 
+  // A sign-in pop-up made the window step down from always-on-top; coming back
+  // to the page puts it back on top.
+  window.addEventListener("focus", function () { var api = ui.api(); if (api) api.popup_closed(); });
+
   // Show the bar on mouse activity; hide after a moment unless the mouse is on it.
   var hideT = null, overUi = false;
   function busy() { return overUi || root.querySelector(".pw-menu, .pw-dialog-bg"); }

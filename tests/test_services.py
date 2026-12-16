@@ -21,6 +21,16 @@ def test_for_url():
     assert services.for_url("") is None
 
 
+def test_popups_that_stay_in_app():
+    stay = services.popup_stays_in_app
+    assert stay("about:blank") and stay("")
+    assert stay("https://accounts.google.com/o/oauth2/v2/auth?client_id=x")
+    assert stay("https://app.plex.tv/auth#?code=1")
+    assert stay("https://appleid.apple.com/auth/authorize")
+    assert not stay("https://support.plex.tv.evil.com/")
+    assert not stay("https://example.com/help")
+
+
 def test_ordered_keeps_saved_order_and_appends_new():
     assert services.ordered(["plex", "twitch"])[:2] == ["plex", "twitch"]
     assert services.ordered(None) == services.KEYS

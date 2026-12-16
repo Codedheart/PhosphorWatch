@@ -126,6 +126,28 @@ BY_KEY: dict[str, Service] = {s.key: s for s in SERVICES}
 KEYS: list[str] = [s.key for s in SERVICES]
 
 
+# Sign-in providers that services open in a pop-up ("Continue with Google" etc.).
+AUTH_HOSTS: tuple[str, ...] = (
+    "accounts.google.com", "appleid.apple.com", "facebook.com", "login.microsoftonline.com",
+    "login.live.com", "amazon.com", "twitter.com", "x.com", "discord.com",
+)
+
+
+def _host_in(url: str, hosts) -> bool:
+    host = (urlsplit(url or "").hostname or "").lower()
+    return any(host == h or host.endswith("." + h) for h in hosts)
+
+
+def popup_stays_in_app(url: str) -> bool:
+    """Pop-ups a service opens for its own pages or a sign-in provider must stay in the
+    app: they report back to the page that opened them (window.opener), which can't
+    work from the user's browser. Anything else (help pages, ads...) goes to the browser."""
+    u = (url or "").strip().lower()
+    if u in ("", "about:blank"):
+        return True            # most sign-in pop-ups open blank, then navigate
+    return for_url(url) is not None or _host_in(url, AUTH_HOSTS)
+
+
 def get(key: str) -> Service | None:
     return BY_KEY.get(key)
 

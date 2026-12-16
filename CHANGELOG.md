@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.1.1
+
+- Fixed: "Continue with Google" (and other pop-up sign-ins, e.g. on Plex) hung after picking an
+  account. Sign-in pop-ups used to open in your browser, where they can't report back to the
+  app; they now open as a pop-up window of PhosphorWatch. While one is open the main window
+  briefly stops being always-on-top so it doesn't cover it.
+
 ## v1.1.0
 
 - PhosphorWatch now opens more than Twitch: **YouTube, Netflix, Hulu and Plex** too, each as a

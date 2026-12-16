@@ -71,8 +71,50 @@ class App:
         )
         self.window.events.loaded += self._on_loaded
         self.window.events.closing += self._on_closing
+        self._patch_popups()
         webview.start(self._started, gui="edgechromium", private_mode=False,
                       storage_path=str(profile_dir()), debug="--debug" in sys.argv)
+
+    def _patch_popups(self) -> None:
+        """pywebview sends every pop-up to the default browser, which breaks sign-in
+        pop-ups ("Continue with Google" on Plex hung: the pop-up can't report back).
+        Let WebView2 open those as real pop-up windows instead."""
+        try:
+            from webview.platforms import edgechromium
+        except Exception:          # not on Windows / no WebView2: nothing to patch
+            return
+        app = self
+
+        def on_new_window_request(_browser, _sender, args):
+            uri = str(args.get_Uri())
+            if services.popup_stays_in_app(uri):
+                app.popup_opened()
+                return             # not handled -> WebView2 opens its own pop-up window
+            args.set_Handled(True)
+            webbrowser.open(uri)
+
+        edgechromium.EdgeChrome.on_new_window_request = on_new_window_request
+
+    def popup_opened(self) -> None:
+        """An always-on-top main window would cover the pop-up, so step down until the
+        page gets focus back (Api.popup_closed) or navigates."""
+        self._popup = True
+        if self.cfg["on_top"] and self.window is not None:
+            try:
+                self.window.on_top = False
+            except Exception:
+                pass
+        self.flash("SIGN-IN WINDOW OPENED", 4)
+
+    def popup_closed(self) -> None:
+        if not getattr(self, "_popup", False):
+            return
+        self._popup = False
+        if self.cfg["on_top"] and self.window is not None:
+            try:
+                self.window.on_top = True
+            except Exception:
+                pass
 
     def _started(self) -> None:
         """Runs on a worker thread once the window exists."""
@@ -98,6 +140,7 @@ class App:
             return
         if self.screen != "web":
             return
+        self.popup_closed()
         self._track(url)
         try:
             self.window.evaluate_js(web.overlay_js())
@@ -516,6 +559,9 @@ class Api:
         a.push_state()
 
     # window
+    def popup_closed(self):
+        self._app.popup_closed()
+
     def toggle_pin(self):
         self._app.toggle_pin()
 

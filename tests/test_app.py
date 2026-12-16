@@ -164,6 +164,18 @@ def test_track_follows_twitch_player(app):
     assert app.current == ""
 
 
+def test_popup_steps_down_from_on_top_and_back(app):
+    app.cfg["on_top"] = True
+    app.popup_opened()
+    assert app.window.on_top is False
+    appmod.Api(app).popup_closed()
+    assert app.window.on_top is True
+    app.cfg["on_top"] = False
+    app.popup_opened()
+    app.popup_closed()
+    assert app.window.on_top is True       # untouched when the user turned pinning off
+
+
 def test_drm_warning_once(app):
     api = appmod.Api(app)
     api.open_service("netflix")
