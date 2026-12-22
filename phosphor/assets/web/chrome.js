@@ -35,8 +35,9 @@ function pwPalette(key) {
   return PW_PALETTES[0];
 }
 
-function pwApplyPalette(el, key) {
-  var c = pwPalette(key).colors;
+function pwApplyPalette(el, key) { pwApplyColors(el, pwPalette(key).colors); }
+
+function pwApplyColors(el, c) {
   ["fg", "mid", "dim", "glow", "bg", "scan", "warn", "late"].forEach(function (k) {
     el.style.setProperty("--" + k, c[k]);
   });
@@ -210,6 +211,8 @@ function pwMount(opts) {
     var items = [];
     function item(label, fn, checked, disabled) { items.push({ label: label, fn: fn, checked: checked, disabled: disabled }); }
     function sep() { items.push(null); }
+    // a palette entry is drawn in its own colours, like the menus in the other Phosphor apps
+    function palette(p, fn) { items.push({ label: p.name, fn: fn, checked: state.theme === p.key, colors: p.colors }); }
     function head(label) { items.push({ head: label }); }
     function stay(fn) { return function () { fn(); openMenu(x, y, page); }; }
 
@@ -217,9 +220,8 @@ function pwMount(opts) {
       item("< BACK", function () { openMenu(x, y); });
       var group = "";
       PW_PALETTES.forEach(function (p) {
-        if (p.group !== group) { group = p.group; head(group); }
-        item(p.name, stay(function () { state.theme = p.key; setState(state); api.set_theme(p.key); }),
-             state.theme === p.key);
+        if (p.group !== group) { group = p.group; head("-- " + group.toUpperCase() + " --"); }
+        palette(p, stay(function () { state.theme = p.key; setState(state); api.set_theme(p.key); }));
       });
     } else if (page === "opacity") {
       item("< BACK", function () { openMenu(x, y); });
@@ -229,7 +231,7 @@ function pwMount(opts) {
       });
     } else {
       if (opts.homeButton) item("Apps", function () { api.go_home(); });
-      item("Palette >", function () { openMenu(x, y, "theme"); });
+      item("Color palette >", function () { openMenu(x, y, "theme"); });
       item("Opacity >", function () { openMenu(x, y, "opacity"); });
       item("Always on top", function () { api.toggle_pin(); }, !!state.on_top);
       sep();
@@ -263,7 +265,17 @@ function pwMount(opts) {
         var mark = document.createElement("span"); mark.className = "mark";
         mark.textContent = it.checked ? "■" : "";
         var lab = document.createElement("span"); lab.textContent = it.label;
-        el.appendChild(mark); el.appendChild(lab);
+        el.appendChild(mark);
+        if (it.colors) {
+          el.className += " pal";
+          pwApplyColors(el, it.colors);
+          var sw = document.createElement("span"); sw.className = "pw-swatch";
+          ["fg", "mid", "warn"].forEach(function (k) {
+            var bar = document.createElement("i"); bar.style.background = it.colors[k]; sw.appendChild(bar);
+          });
+          el.appendChild(sw);
+        }
+        el.appendChild(lab);
         if (!it.disabled && it.fn) el.onclick = function (e) { e.stopPropagation(); closeMenu(); it.fn(); };
       }
       menuEl.appendChild(el);
