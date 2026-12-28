@@ -1,6 +1,6 @@
 @echo off
 rem ============================================================================
-rem  Builds a share-ready copy of PhosphorWatch that needs NO Python:
+rem  Builds a share-ready copy of PhosphorWatch:
 rem     PhosphorWatch-windows.zip   ->  friends unzip it and run PhosphorWatch.exe
 rem  Only the person building needs Python (3.10+). Run this on Windows.
 rem ============================================================================
@@ -58,7 +58,7 @@ powershell -NoProfile -Command "Compress-Archive -Path 'dist\PhosphorWatch' -Des
 
 echo.
 echo  Done!  Send your friends:  %CD%\PhosphorWatch-windows.zip
-echo  (They unzip it and double-click PhosphorWatch\PhosphorWatch.exe - no Python needed.)
+echo  (They unzip it and double-click PhosphorWatch\PhosphorWatch.exe.)
 echo.
 explorer /select,"%CD%\PhosphorWatch-windows.zip"
 pause

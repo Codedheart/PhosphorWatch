@@ -1,4 +1,4 @@
-# Builds the no-Python Windows download on GitHub's servers.
+# Builds the Windows download on GitHub's servers.
 #
 #  * Push a tag like v1.0  ->  a Release is created with PhosphorWatch-windows.zip attached.
 #  * Actions tab > "Build Windows release" > Run workflow  ->  test build you can download
@@ -73,6 +73,6 @@ jobs:
           files: PhosphorWatch-windows.zip
           generate_release_notes: true
           body: |
-            **Download `PhosphorWatch-windows.zip` below**, right-click > Extract All, then run `PhosphorWatch\PhosphorWatch.exe`. No Python needed.
+            **Download `PhosphorWatch-windows.zip` below**, right-click > Extract All, then run `PhosphorWatch\PhosphorWatch.exe`.
             If Windows shows "Windows protected your PC", click **More info** > **Run anyway**.
             Needs Microsoft Edge WebView2, which Windows 10 and 11 already have.
