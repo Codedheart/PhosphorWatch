@@ -6,10 +6,11 @@ like a pop-out player. Same CRT-terminal look and 18 color palettes as
 [Phosphor XP](https://github.com/Codedheart/PhosphorXP) and
 [Phosphor Count](https://github.com/Codedheart/PhosphorCount).
 
-```
-PHOSPHOR-WATCH █                       ≡ ⊥ _ ✕
- [TWITCH]  [YOUTUBE]  [NETFLIX]  [HULU]  [PLEX]     <- click to open, drag to rearrange
-```
+<p align="center">
+  <a href="docs/demo.mp4"><img src="docs/demo.gif" width="800" alt="Demo of PhosphorWatch: picking a service, typing a Twitch channel and watching it in a window on top"></a>
+  <br>
+  <a href="docs/demo.mp4">Watch it in full quality</a>
+</p>
 
 ## Download (no Python needed)
 
@@ -18,6 +19,12 @@ under *Assets*. Right-click it, **Extract All…**, then double-click **`Phospho
 says "Windows protected your PC", click **More info**, then **Run anyway**.
 
 It runs on Microsoft Edge **WebView2**, which Windows 10 and 11 already include.
+
+## At a glance
+
+<p align="center">
+  <a href="docs/infographic.png"><img src="docs/infographic.png" width="640" alt="The PhosphorWatch app grid, the Twitch channel picker and the controls. The same information is written out below."></a>
+</p>
 
 ## How it works
 
