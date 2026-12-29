@@ -195,3 +195,19 @@ def test_app_order_saved_and_completed(app):
     api.set_app_order(["plex", "bogus", "twitch"])
     order = app.cfg["app_order"]
     assert order[:2] == ["plex", "twitch"] and set(order) == set(appmod.services.KEYS)
+
+
+def test_scripts_run_without_evals_wrapper(app):
+    """pywebview's evaluate_js goes through eval(), which YouTube refuses."""
+    ran = []
+    app.window.run_js = lambda js: ran.append(js) or "value"
+    app._patch_evaluate()
+    assert app.window.evaluate_js("1 + 1") == "value" and ran == ["1 + 1"]
+
+
+def test_overlay_is_added_on_every_service_page(app):
+    app.window.get_current_url = lambda: "https://www.youtube.com/"
+    appmod.Api(app).open_service("youtube")
+    app._on_loaded()
+    js = app.window.calls[-1][1]
+    assert "pwBuildOverlay" in js and '"set_geometry"' in js

@@ -56,14 +56,14 @@ main::-webkit-scrollbar-thumb { background: var(--dim); }
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   var app = $("app"), main = app.querySelector("main"), api = null, st = null;
-  $("fav").innerHTML = pwIcon("plus");
+  $("fav").appendChild(pwIcon("plus"));
 
   var ui = pwMount({ box: app, overlay: false, homeButton: true, onState: render });
   app.insertBefore(app.querySelector(".pw-bar"), main);   // header above the content
 
   function favBtn(icon, title, fn, cls) {
     var b = document.createElement("button");
-    b.className = "pw-btn" + (cls ? " " + cls : ""); b.title = title; b.innerHTML = pwIcon(icon);
+    b.className = "pw-btn" + (cls ? " " + cls : ""); b.title = title; b.appendChild(pwIcon(icon));
     b.onclick = function (e) { e.stopPropagation(); fn(); };
     return b;
   }

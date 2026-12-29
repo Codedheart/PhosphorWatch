@@ -41,3 +41,17 @@ def test_font_is_optional(monkeypatch, tmp_path):
     assert web.font_css() == ""
     assert "var PW_HAS_VT = false;" in web.chrome_js()
     web.font_css.cache_clear()
+
+
+def test_overlay_uses_nothing_that_youtube_blocks():
+    """YouTube enforces Trusted Types: HTML from text, eval and new Function all throw there."""
+    code = "\n".join(re.sub(r"//.*", "", web._read(f)) for f in ("chrome.js", "overlay.js"))
+    for banned in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function"):
+        assert banned not in code, banned
+
+
+def test_overlay_knows_the_api_methods():
+    from phosphor import app
+    names = json.loads(re.search(r"var PW_API = (\[.*?\]);\n", web.overlay_js(app.API_NAMES)).group(1))
+    assert {"get_state", "get_geometry", "set_geometry", "save_geometry", "close"} <= set(names)
+    assert not any(n.startswith("_") for n in names)

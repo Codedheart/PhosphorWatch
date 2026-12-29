@@ -50,10 +50,12 @@ def page_html(name: str) -> str:
 
 
 @lru_cache(maxsize=1)
-def overlay_js() -> str:
+def overlay_js(api_names: tuple[str, ...] = ()) -> str:
+    """``api_names``: the Api methods, for pages where pywebview can't set them up itself."""
     # Guarded so a second injection into the same document does nothing.
     return ("(function(){ if (window.__phosphorWatch) return; window.__phosphorWatch = true;\n"
             f"var THEME_CSS = {json.dumps(_read('theme.css'))};\n"
+            f"var PW_API = {json.dumps(list(api_names))};\n"
             f"var FONT_CSS = {json.dumps(font_css())};\n"
             + chrome_js() + "\n" + _read("overlay.js") + "\n})();")
 

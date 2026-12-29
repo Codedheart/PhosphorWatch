@@ -75,6 +75,7 @@ class App:
         self.window.events.loaded += self._on_loaded
         self.window.events.closing += self._on_closing
         self._patch_popups()
+        self._patch_evaluate()
         webview.start(self._started, gui="edgechromium", private_mode=False,
                       storage_path=str(profile_dir()), debug="--debug" in sys.argv)
 
@@ -100,6 +101,13 @@ class App:
             webbrowser.open(uri)
 
         edgechromium.EdgeChrome.on_new_window_request = on_new_window_request
+
+    def _patch_evaluate(self) -> None:
+        """pywebview wraps every script in eval(), and answers the page's api calls that way
+        too. YouTube refuses eval (Trusted Types), so the bar was never added there. Run the
+        scripts as they are instead; WebView2 hands back the last value just the same."""
+        window = self.window
+        window.evaluate_js = lambda script, callback=None: window.run_js(script)
 
     def popup_opened(self) -> None:
         """An always-on-top main window would cover the pop-up, so step down until the
@@ -173,7 +181,11 @@ class App:
         self.popup_closed()
         self._track(url)
         try:
-            self.window.evaluate_js(web.overlay_js())
+            problem = self.window.evaluate_js(
+                "(function () { try { " + web.overlay_js(API_NAMES)
+                + " } catch (e) { return String(e); } })()")
+            if problem:
+                print("overlay failed:", problem, file=sys.stderr)
         except Exception as e:      # navigated away mid-inject etc.
             print("overlay inject failed:", e, file=sys.stderr)
 
@@ -640,3 +652,6 @@ class Api:
 
     def open_data_folder(self):
         self._app.open_data_folder()
+
+
+API_NAMES = tuple(n for n in vars(Api) if not n.startswith("_"))

@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.1.6
+
+- Fixed: with YouTube open there was no bar at the top and the window couldn't be resized. YouTube
+  blocks the way both were being added to the page; they're now added in a way it allows.
+
 ## v1.1.3
 
 - Fixed: the app could still freeze when a sign-in pop-up (Continue with Google) opened. Opening

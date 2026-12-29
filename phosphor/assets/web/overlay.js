@@ -1,5 +1,5 @@
-// Injected into service pages (Twitch, YouTube, Netflix, ...). THEME_CSS / FONT_CSS
-// and chrome.js are prepended by Python (phosphor/web.py). Everything lives in a
+// Injected into service pages (Twitch, YouTube, Netflix, ...). THEME_CSS / FONT_CSS,
+// PW_API and chrome.js are prepended by Python (phosphor/web.py). Everything lives in a
 // shadow root so the site's styles and ours can't collide.
 
 function pwLoginCookie() {
@@ -122,4 +122,5 @@ function pwBuildOverlay() {
   });
 }
 
+pwBridge(PW_API);
 pwBuildOverlay();

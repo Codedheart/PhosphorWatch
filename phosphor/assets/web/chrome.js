@@ -15,19 +15,36 @@ var PW_ICONS = {
   play:  [".#......", ".##.....", ".###....", ".####...", ".####...", ".###....", ".##.....", ".#......"]
 };
 
+// Everything here is built node by node, never from HTML text: YouTube (and other Google
+// pages) refuse innerHTML, eval and new Function outright ("Trusted Types").
+function pwNode(tag, cls, parent) {
+  var el = document.createElement(tag);
+  if (cls) el.className = cls;
+  if (parent) parent.appendChild(el);
+  return el;
+}
+
 function pwIcon(name) {
-  var rows = PW_ICONS[name], rects = "";
+  var NS = "http://www.w3.org/2000/svg", rows = PW_ICONS[name];
+  var svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("class", "pw-ico");
+  svg.setAttribute("viewBox", "0 0 8 8");
+  svg.setAttribute("shape-rendering", "crispEdges");
+  svg.setAttribute("fill", "currentColor");
   rows.forEach(function (row, y) {
     var x = 0;
     while (x < row.length) {
       if (row[x] === "#") {
         var s = x;
         while (x < row.length && row[x] === "#") x++;
-        rects += '<rect x="' + s + '" y="' + y + '" width="' + (x - s) + '" height="1"/>';
+        var r = document.createElementNS(NS, "rect");
+        r.setAttribute("x", s); r.setAttribute("y", y);
+        r.setAttribute("width", x - s); r.setAttribute("height", 1);
+        svg.appendChild(r);
       } else x++;
     }
   });
-  return '<svg class="pw-ico" viewBox="0 0 8 8" shape-rendering="crispEdges" fill="currentColor">' + rects + "</svg>";
+  return svg;
 }
 
 function pwPalette(key) {
@@ -40,6 +57,25 @@ function pwApplyPalette(el, key) { pwApplyColors(el, pwPalette(key).colors); }
 function pwApplyColors(el, c) {
   ["fg", "mid", "dim", "glow", "bg", "scan", "warn", "late"].forEach(function (k) {
     el.style.setProperty("--" + k, c[k]);
+  });
+}
+
+// pywebview makes its api functions with "new Function", which leaves window.pywebview.api
+// empty on pages that refuse it. These do the same job with ordinary functions.
+// names: PW_API, the Api methods, from Python (only in service pages).
+function pwBridge(names) {
+  var pv = window.pywebview;
+  if (!pv || !pv._jsApiCallback || !pv._checkValue) return;
+  pv.api = pv.api || {};
+  names.forEach(function (name) {
+    if (pv.api[name]) return;
+    pv._returnValuesCallbacks[name] = pv._returnValuesCallbacks[name] || {};
+    pv.api[name] = function () {
+      var args = Array.prototype.slice.call(arguments), id = (Math.random() + "").substring(2);
+      var answer = new Promise(function (resolve, reject) { pv._checkValue(name, resolve, reject, id); });
+      pv._jsApiCallback(name, args, id);
+      return answer;
+    };
   });
 }
 
@@ -109,16 +145,20 @@ function pwMount(opts) {
   if (PW_HAS_VT) box.classList.add("vt");
 
   // frame + header
-  box.insertAdjacentHTML("beforeend",
-    '<div class="pw-frame"></div>' +
-    '<div class="pw-bar pw-scanned">' +
-    '  <div class="pw-drag"><span class="pw-status"></span></div>' +
-    (opts.homeButton ? '  <button class="pw-btn" data-a="home" title="Apps">' + pwIcon("home") + "</button>" : "") +
-    '  <button class="pw-btn" data-a="menu" title="Menu (or right-click)">' + pwIcon("menu") + "</button>" +
-    '  <button class="pw-btn" data-a="pin" title="Always on top">' + pwIcon("pin") + "</button>" +
-    '  <button class="pw-btn" data-a="min" title="Minimize">' + pwIcon("min") + "</button>" +
-    '  <button class="pw-btn x" data-a="close" title="Close">' + pwIcon("close") + "</button>" +
-    "</div>");
+  pwNode("div", "pw-frame", box);
+  var bar = pwNode("div", "pw-bar pw-scanned", box);
+  var drag = pwNode("div", "pw-drag", bar);
+  var status = pwNode("span", "pw-status", drag);
+  function addBtn(a, title, cls) {
+    var b = pwNode("button", "pw-btn" + (cls ? " " + cls : ""), bar);
+    b.dataset.a = a; b.title = title;
+    b.appendChild(pwIcon(a));
+  }
+  if (opts.homeButton) addBtn("home", "Apps");
+  addBtn("menu", "Menu (or right-click)");
+  addBtn("pin", "Always on top");
+  addBtn("min", "Minimize");
+  addBtn("close", "Close", "x");
   ["e", "s", "se"].forEach(function (m) {
     var g = document.createElement("div");
     g.className = "pw-grip " + m;
@@ -126,9 +166,6 @@ function pwMount(opts) {
     box.appendChild(g);
   });
 
-  var bar = box.querySelector(".pw-bar");
-  var status = box.querySelector(".pw-status");
-  var drag = box.querySelector(".pw-drag");
   drag.addEventListener("pointerdown", function (e) {
     if (e.target.closest && e.target.closest(".pw-link")) return;
     pwStartGesture(e, "move");
