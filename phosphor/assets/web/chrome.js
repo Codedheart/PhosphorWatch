@@ -386,20 +386,23 @@ function pwMount(opts) {
 // browser handling is cancelled so WebView2 never navigates on its own.
 function pwInstallNav(onBack, onForward) {
   function side(e) { return e.button === 3 || e.button === 4; }
-  ["mousedown", "pointerdown", "auxclick", "pointerup"].forEach(function (t) {
-    window.addEventListener(t, function (e) {
-      if (side(e)) { e.preventDefault(); e.stopPropagation(); }
-    }, true);
-  });
   var last = 0;
-  window.addEventListener("mouseup", function (e) {
-    if (!side(e)) return;
-    e.preventDefault(); e.stopPropagation();
+  function step(e) {
     var now = Date.now();
-    if (now - last < 250) return;          // one press, one step
+    if (now - last < 250) return;          // one press, one step (pointerup and mouseup both land here)
     last = now;
     (e.button === 3 ? onBack : onForward)();
-  }, true);
+  }
+  ["pointerdown", "mousedown", "pointerup", "mouseup", "auxclick"].forEach(function (t) {
+    window.addEventListener(t, function (e) {
+      if (!side(e)) return;
+      e.stopPropagation();
+      // Never cancel pointerdown: the browser then leaves out the mouse events that follow it,
+      // and the press does nothing at all.
+      if (t !== "pointerdown") e.preventDefault();
+      if (t === "pointerup" || t === "mouseup") step(e);
+    }, true);
+  });
   window.addEventListener("keydown", function (e) {
     var back = e.key === "BrowserBack" || (e.altKey && e.key === "ArrowLeft");
     var fwd = e.key === "BrowserForward" || (e.altKey && e.key === "ArrowRight");

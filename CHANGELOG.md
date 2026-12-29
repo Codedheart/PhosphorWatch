@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.1.8
+
+- Fixed: the mouse back and forward buttons did nothing. They now go back and forward one page at a
+  time in every service, and back from a service's first page returns to the grid.
+
 ## v1.1.6
 
 - Fixed: with YouTube open there was no bar at the top and the window couldn't be resized. YouTube

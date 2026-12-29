@@ -55,3 +55,11 @@ def test_overlay_knows_the_api_methods():
     names = json.loads(re.search(r"var PW_API = (\[.*?\]);\n", web.overlay_js(app.API_NAMES)).group(1))
     assert {"get_state", "get_geometry", "set_geometry", "save_geometry", "close"} <= set(names)
     assert not any(n.startswith("_") for n in names)
+
+
+def test_side_buttons_never_cancel_pointerdown():
+    """Cancelling pointerdown makes the browser drop the mouseup after it, so back/forward did nothing."""
+    code = web._read("chrome.js")
+    nav = code[code.index("function pwInstallNav"):]
+    assert 'if (t !== "pointerdown") e.preventDefault();' in nav
+    assert 'if (t === "pointerup" || t === "mouseup") step(e);' in nav
